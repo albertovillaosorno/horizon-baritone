@@ -120,3 +120,21 @@ mod tests;
 mod tests_pathing;
 #[cfg(test)]
 mod tests_elytra;
+
+// Horizon's native loader requires one Hooks implementation per code mod. Baritone's current
+// game integration is supplied by native mixins; API hooks can move here as Horizon exposes them.
+use mod_api::{self, Hooks};
+
+#[derive(Default)]
+struct BaritoneMod;
+
+#[mod_api::horizon_mod]
+impl Hooks for BaritoneMod {
+    fn register(&self, registrar: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+        // Register a settings page so Horizon exposes Config. The custom page
+        // renders and persists the full Baritone settings list.
+        registrar
+            .register_setting(mod_api::SettingSpec::toggle("render_path", "Draw the path", true))
+            .expect("valid Baritone settings registration");
+    }
+}

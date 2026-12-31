@@ -1,7 +1,7 @@
 // baritone.api.event.events.ChunkEvent, the unload half: the chunk the server is about to drop, kept for the packer. It sits in the
 // streaming module of the game, where the chunk is removed, and the mod takes what it holds once a tick. The Java packs a chunk
 // "pre unload" for the same reason: what was built or broken in it since it was loaded is only seen now.
-use crate::chunk::Chunk;
+use horizon_client::chunk::Chunk;
 use std::cell::RefCell;
 use std::sync::Arc;
 

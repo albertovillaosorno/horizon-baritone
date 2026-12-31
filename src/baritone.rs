@@ -1,3 +1,4 @@
+use super::baritone_bridge::BaritoneGameBridge;
 // baritone.Baritone and BaritoneProvider: the instance. One `Baritone` per client, holding the shared
 // state (`Core`) and the processes. The hooks in tick.rs, chat.rs, command.rs, list.rs, settings.rs and
 // click.rs call the functions at the bottom; each takes the instance out of its cell for the length of
@@ -150,7 +151,7 @@ impl Core {
                 (settings, notes)
             }
             Err(_) => {
-                let settings = Settings::load(|name| game.native_setting(ID, name));
+                let settings = Settings::load(|name| std::fs::read_to_string(game.native_data_dir(ID).join(name)).ok());
                 if Self::write_settings(game, &settings).is_ok() {
                     for d in settings::DEFS {
                         let _ = std::fs::remove_file(game.native_data_dir(ID).join(d.name));
@@ -212,7 +213,7 @@ impl Core {
             Ok(t) => t,
             Err(_) => {
                 // A file marks the move as done: a setting that is not one of Baritone's own is not kept between runs.
-                let legacy = game.native_setting(ID, "waypoints").unwrap_or_default();
+                let legacy = std::fs::read_to_string(game.native_data_dir(ID).join("waypoints")).unwrap_or_default();
                 let marker = game.native_data_dir(ID).join("waypoints_moved");
                 if !legacy.trim().is_empty() && !marker.exists() {
                     let _ = std::fs::create_dir_all(game.native_data_dir(ID));
@@ -264,8 +265,8 @@ impl Core {
         let message = body.plain();
         let mut toast = self.toast.borrow_mut();
         match toast.as_mut() {
-            Some(up) => up.reset(title, Some(message)),
-            None => *toast = Some(horizon_client::toasts::SystemToast::new(title, Some(message))),
+            Some(up) => up.reset(title.into(), Some(message.into())),
+            None => *toast = Some(horizon_client::toasts::SystemToast::new(title.into(), Some(message.into()))),
         }
     }
 
@@ -882,7 +883,7 @@ pub fn page_press(game: &mut Game<'_>, drag: bool, right: bool) -> u8 {
         return 0;
     }
     let (cursor, size) = (game.cursor, game.gui_size());
-    with(game, |b, game| b.page_click(game, cursor, size, drag)).unwrap_or(0)
+    with(game, |b, game| b.page_click(game, cursor.pixel(), size, drag)).unwrap_or(0)
 }
 
 /// The wheel over the page scrolls the rows.
@@ -930,7 +931,6 @@ pub fn tick(game: &mut Game<'_>) {
     }
     with(game, |b, game| {
         b.tick(game);
-        publish(b, game);
         publish_tab(b, game);
     });
 }
@@ -957,6 +957,9 @@ fn block_properties(game: &Game<'_>) -> super::baritone_tab::BlockProperties {
 /// The toast hook, once a frame from the game's mod HUD: `ToastManager.extractRenderState` for the Baritone toast, in a free
 /// 32 pixel slot, with the sound of a toast coming and going.
 pub fn draw_toast(game: &mut Game<'_>, batch: &mut horizon_client::hud::HudBatch) {
+    if !game.on(ID) {
+        return;
+    }
     with(game, |b, game| {
         let mut cell = b.core.toast.borrow_mut();
         let Some(toast) = cell.as_mut() else { return };
@@ -983,7 +986,7 @@ pub fn draw_toast(game: &mut Game<'_>, batch: &mut horizon_client::hud::HudBatch
 
 /// The beacon hook: the beam of a GoalXZ, drawn with the beacons.
 pub fn goal_beams(game: &mut Game<'_>, camera: glam::DVec3, alpha: f64, out: &mut Vec<horizon_client::mesher::Vertex>) {
-    if !game.native_window() {
+    if !game.on(ID) || !game.native_window() {
         return;
     }
     with(game, |b, game| super::baritone_render::goal_beams(b, game, camera, alpha, out));
@@ -992,8 +995,6 @@ pub fn goal_beams(game: &mut Game<'_>, camera: glam::DVec3, alpha: f64, out: &mu
 /// What TAB completes: the prefix, the waypoints, the block and mob names, and the function the chat
 /// screen asks (registered once).
 fn publish_tab(b: &mut Baritone, game: &mut Game<'_>) {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| horizon_client::chat::baritone_suggest::set(super::baritone_tab::suggest));
     if super::baritone_tab::needs_names() {
         let blocks = b.core.known_blocks(game).clone();
         let mobs = game.res.mob_types().keys().cloned().collect();
@@ -1026,8 +1027,15 @@ fn publish_tab(b: &mut Baritone, game: &mut Game<'_>) {
     }
 }
 
-/// The mod was turned off: stop and draw nothing.
-pub fn stop(game: &mut Game<'_>) {
+/// Stop an initialized instance once after Baritone is disabled.
+pub fn stop_if_running(game: &mut Game<'_>) {
+    if INSTANCE.with_borrow(Option::is_some) {
+        stop(game);
+        INSTANCE.with_borrow_mut(|instance| *instance = None);
+    }
+}
+
+fn stop(game: &mut Game<'_>) {
     look_post(game);
     if !game.native_window() {
         return;
@@ -1041,17 +1049,27 @@ pub fn stop(game: &mut Game<'_>) {
         let Baritone { core, .. } = b;
         core.world_data.save(game, &core.settings);
     });
-    horizon_client::gizmos::baritone_lines::set(Vec::new(), Vec::new());
 }
 
-fn publish(b: &mut Baritone, game: &Game<'_>) {
-    let mut out = super::baritone_render::Canvas::default();
-    super::baritone_render::lines(b, game, &mut out);
-    horizon_client::gizmos::baritone_lines::set(out.depth, out.top);
+pub fn append_lines(game: &Game<'_>, gizmos: &mut horizon_client::gizmos::Gizmos) {
+    if !game.on(ID) {
+        return;
+    }
+    INSTANCE.with_borrow(|instance| {
+        if let Some(b) = instance {
+            let mut out = super::baritone_render::Canvas::default();
+            super::baritone_render::lines(b, game, &mut out);
+            gizmos.lines.extend(out.depth);
+            gizmos.on_top.extend(out.top);
+        }
+    });
 }
 
 /// A line typed in chat: true when it was a Baritone command, so the server never sees it.
 pub fn chat(game: &mut Game<'_>, message: &str) -> bool {
+    if !game.on(ID) {
+        return false;
+    }
     with(game, |b, game| {
         let s = &b.core.settings;
         let prefix = s.text("prefix");
@@ -1075,6 +1093,9 @@ pub fn chat(game: &mut Game<'_>, message: &str) -> bool {
 
 /// `@baritone <line>` from a clicked chat line, and `/baritone <line>` typed with a slash.
 pub fn command(game: &mut Game<'_>, command: &str, ran: &mut bool) {
+    if !game.on(ID) {
+        return;
+    }
     let mut words = command.splitn(2, char::is_whitespace);
     let first = words.next().unwrap_or("");
     if first != commands::CLICK && !first.eq_ignore_ascii_case("baritone") && !first.eq_ignore_ascii_case("b") {

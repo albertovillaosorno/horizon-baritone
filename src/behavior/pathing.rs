@@ -70,7 +70,7 @@ impl Core {
         // `onChunkEvent` before an unload: the chunks the server dropped since the last tick, still in the world's last
         // dimension unless this tick changed it.
         let mut unloaded = std::mem::take(&mut self.unloading);
-        unloaded.extend(horizon_client::streaming::baritone_unload::take());
+        unloaded.extend(super::baritone_unload::take());
         self.world_data.follow(game, &self.settings);
         if world_before != self.world_data.current.as_ref().map(|d| d.key.clone()) {
             // LookBehavior.onWorldEvent.

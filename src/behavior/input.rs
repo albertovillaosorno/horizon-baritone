@@ -1,3 +1,4 @@
+use super::baritone_bridge::BaritoneGameBridge;
 // baritone.utils.InputOverrideHandler: the inputs Baritone holds down (`setInputForceState`), applied to the
 // game once a tick, so that letting go of all of them is one call and nothing is left pressed when it
 // stops. The movement keys go into the game's key set; the two clicks hold the attack button and use the
