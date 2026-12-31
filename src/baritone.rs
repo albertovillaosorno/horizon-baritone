@@ -853,34 +853,26 @@ pub fn click_escape(game: &mut Game<'_>) -> bool {
     closed
 }
 
-/// GuiClick.mouseClicked: a button pressed, any button.
-pub fn click_press(game: &mut Game<'_>) {
-    if CLICK_OPEN.with(FlagCell::get) {
-        with(game, |b, _| b.core.click.pressed());
-    }
-}
-
-/// A key or a mouse button while playing. A press through the game's control socket comes this way too.
-pub fn click_key(game: &mut Game<'_>, key: &str, pressed: bool) {
+/// Route a mouse event to the selection screen without attacking or using an item.
+pub fn click_mouse(game: &mut Game<'_>, button: winit::event::MouseButton, pressed: bool) -> bool {
     use super::baritone_gui_click::Button;
     use winit::event::MouseButton;
-    if !CLICK_OPEN.with(FlagCell::get) {
-        return;
+    if !game.on(ID) || !CLICK_OPEN.with(FlagCell::get) || game.screen != Screen::Playing {
+        return false;
     }
-    let button = if key == horizon_client::keybinds::mouse_name(MouseButton::Left) {
-        Button::Left
-    } else if key == horizon_client::keybinds::mouse_name(MouseButton::Right) {
-        Button::Right
-    } else {
-        return;
-    };
     with(game, |b, game| {
+        b.core.click.over = game.bar_mouse_block();
         if pressed {
             b.core.click.pressed();
         } else {
-            b.click_released(game, button);
+            match button {
+                MouseButton::Left => b.click_released(game, Button::Left),
+                MouseButton::Right => b.click_released(game, Button::Right),
+                _ => {}
+            }
         }
     });
+    true
 }
 
 /// Whether the page open in Options is Baritone's own (Options > Mods > Baritone).
