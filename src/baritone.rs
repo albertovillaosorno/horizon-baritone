@@ -141,30 +141,48 @@ impl Core {
         game.native_data_dir(ID).join(SETTINGS_DEFAULT_NAME)
     }
 
-    /// The settings on disk, and what could not be read of them. Versions before 1.1.26 kept one file for each
-    /// setting: those are read once, moved into `settings.txt` and removed.
+    fn read_optional(path: &std::path::Path) -> std::io::Result<Option<String>> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(Some(text)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    // Horizon's previous native_setting implementation read one file per key in this same directory.
+    fn legacy_settings(game: &Game<'_>) -> std::io::Result<Settings> {
+        let dir = game.native_data_dir(ID);
+        let mut values = std::collections::HashMap::new();
+        for def in settings::DEFS {
+            if let Some(value) = Self::read_optional(&dir.join(def.name))? {
+                values.insert(def.name, value);
+            }
+        }
+        Ok(Settings::load(|key| values.remove(key)))
+    }
+
     fn stored_settings(game: &Game<'_>) -> (Settings, Vec<String>) {
-        match std::fs::read_to_string(Self::settings_file(game)) {
-            Ok(text) => {
-                let mut settings = Settings::load(|_| None);
+        let mut settings = Settings::load(|_| None);
+        match Self::read_optional(&Self::settings_file(game)) {
+            Ok(Some(text)) => {
                 let notes = settings.apply_file_text(&text);
                 (settings, notes)
             }
-            Err(_) => {
-                let settings = Settings::load(|name| std::fs::read_to_string(game.native_data_dir(ID).join(name)).ok());
-                if Self::write_settings(game, &settings).is_ok() {
-                    for d in settings::DEFS {
-                        let _ = std::fs::remove_file(game.native_data_dir(ID).join(d.name));
-                    }
-                }
-                (settings, Vec::new())
-            }
+            Ok(None) => match Self::legacy_settings(game) {
+                Ok(settings) => (settings, Vec::new()),
+                Err(error) => (settings, vec![format!("Could not read legacy Baritone settings: {error}")]),
+            },
+            Err(error) => (settings, vec![format!("Could not read Baritone settings: {error}")]),
         }
     }
 
     fn write_settings(game: &Game<'_>, settings: &Settings) -> std::io::Result<()> {
+        let file = Self::settings_file(game);
+        if Self::read_optional(&file)?.is_none() {
+            Self::legacy_settings(game)?;
+        }
         std::fs::create_dir_all(game.native_data_dir(ID))?;
-        std::fs::write(Self::settings_file(game), settings.to_file_text())
+        std::fs::write(file, settings.to_file_text())
     }
 
     /// `SettingsUtil.save`.
@@ -193,41 +211,60 @@ impl Core {
     }
 
     pub fn save_waypoints(&self, game: &Game<'_>) {
+        let world = super::baritone_world_data::world_name(game);
         let file = Self::waypoints_file(game);
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        if self.waypoints_world.as_deref() == Some(&world)
+            && Self::read_optional(&file).is_ok()
+            && let Some(dir) = file.parent()
+        {
+            let _ = std::fs::create_dir_all(dir)
+                .and_then(|()| std::fs::write(file, self.waypoints.to_text()));
         }
-        let _ = std::fs::write(&file, self.waypoints.to_text());
     }
 
-    /// Switch to the waypoints of the world now being played in. The one list older versions kept for every world goes to
-    /// the first world opened after the change, once, so nothing is lost.
+    fn read_waypoints(game: &Game<'_>, file: &std::path::Path) -> std::io::Result<String> {
+        use std::io::Write;
+        if let Some(text) = Self::read_optional(file)? {
+            return Ok(text);
+        }
+        let dir = game.native_data_dir(ID);
+        let marker = dir.join("waypoints_moved");
+        if marker.try_exists()? {
+            return Ok(String::new());
+        }
+        let legacy_file = dir.join("waypoints");
+        let Some(text) = Self::read_optional(&legacy_file)? else {
+            return Ok(String::new());
+        };
+        if !text.trim().is_empty() {
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::OpenOptions::new().write(true).create_new(true).open(file)?
+                .write_all(text.as_bytes())?;
+            // Keep the original list as the migration marker and backup.
+            std::fs::rename(legacy_file, marker)?;
+        }
+        Ok(text)
+    }
+
+    /// Load the waypoints for the current world, leaving unreadable data on disk untouched.
     pub fn follow_waypoints(&mut self, game: &Game<'_>) {
         let world = super::baritone_world_data::world_name(game);
         if self.waypoints_world.as_deref() == Some(world.as_str()) {
             return;
         }
-        self.waypoints_world = Some(world);
-        let file = Self::waypoints_file(game);
-        let text = match std::fs::read_to_string(&file) {
-            Ok(t) => t,
-            Err(_) => {
-                // A file marks the move as done: a setting that is not one of Baritone's own is not kept between runs.
-                let legacy = std::fs::read_to_string(game.native_data_dir(ID).join("waypoints")).unwrap_or_default();
-                let marker = game.native_data_dir(ID).join("waypoints_moved");
-                if !legacy.trim().is_empty() && !marker.exists() {
-                    let _ = std::fs::create_dir_all(game.native_data_dir(ID));
-                    let _ = std::fs::write(&marker, "The waypoints older versions kept for every world were moved to the first world opened after that.
-");
-                    legacy
-                } else {
-                    String::new()
-                }
-            }
-        };
-        self.waypoints = Waypoints::from_text(&text);
         self.deleted_waypoints.clear();
-        self.save_waypoints(game);
+        match Self::read_waypoints(game, &Self::waypoints_file(game)) {
+            Ok(text) => {
+                self.waypoints = Waypoints::from_text(&text);
+                self.waypoints_world = Some(world);
+            }
+            Err(_) => {
+                self.waypoints = Waypoints::from_text("");
+                self.waypoints_world = None;
+            }
+        }
     }
 
     /// Every block name the game knows, sorted, for commands to check a name against.
