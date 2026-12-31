@@ -978,7 +978,6 @@ pub fn look_post(game: &mut Game<'_>) {
 }
 
 pub fn tick(game: &mut Game<'_>) {
-    look_post(game);
     super::baritone_input::back(game);
     if !game.native_window() {
         return;

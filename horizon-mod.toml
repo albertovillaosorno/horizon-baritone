@@ -747,3 +747,10 @@ ordinal = 0
 require = 1
 helper = "src/mixins/remote_action_look_post.rs"
 bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "remote_player_look_post"
+target = "horizon_client::game::remote::Game::tick_remote"
+kind = "RETURN"
+helper = "src/mixins/remote_player_look_post.rs"
+bindings = [{ name = "result", ty = "Result<()>", value = "$value" }, { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
