@@ -755,7 +755,7 @@ thread_local! {
 /// Run `f` with the instance, taking it out of its cell for the length of the call. None when it is
 /// already in use (the game called back into a hook from inside one).
 pub fn with<R>(game: &mut Game<'_>, f: impl FnOnce(&mut Baritone, &mut Game<'_>) -> R) -> Option<R> {
-    if BUSY.with(FlagCell::get) {
+    if !game.on(ID) || BUSY.with(FlagCell::get) {
         return None;
     }
     BUSY.with(|b| b.set(true));
@@ -885,7 +885,7 @@ pub fn click_key(game: &mut Game<'_>, key: &str, pressed: bool) {
 
 /// Whether the page open in Options is Baritone's own (Options > Mods > Baritone).
 pub fn page_open(game: &Game<'_>) -> bool {
-    matches!(game.ui.options.page(), horizon_client::options_ui::Page::NativeMod(i)
+    game.on(ID) && matches!(game.ui.options.page(), horizon_client::options_ui::Page::NativeMod(i)
         if game.settings.mods.installed.get(i).is_some_and(|m| m.id == ID))
 }
 
@@ -948,16 +948,18 @@ pub fn look_pre(game: &mut Game<'_>) {
     });
 }
 
+fn restore_look(b: &mut Baritone, game: &mut Game<'_>) {
+    let fall_flying = game.player.as_ref().is_some_and(|p| p.fall_flying);
+    let current = super::baritone_rotation::Rotation::new(game.yaw, game.pitch);
+    if let Some(shown) = b.core.look.post(current, fall_flying, &b.core.settings) {
+        game.yaw = shown.yaw;
+        game.pitch = shown.pitch.clamp(-90.0, 90.0);
+    }
+}
+
 /// `onPlayerUpdate` POST, once the tick has been sent to the server.
 pub fn look_post(game: &mut Game<'_>) {
-    with(game, |b, game| {
-        let fall_flying = game.player.as_ref().is_some_and(|p| p.fall_flying);
-        let current = super::baritone_rotation::Rotation::new(game.yaw, game.pitch);
-        if let Some(shown) = b.core.look.post(current, fall_flying, &b.core.settings) {
-            game.yaw = shown.yaw;
-            game.pitch = shown.pitch.clamp(-90.0, 90.0);
-        }
-    });
+    with(game, restore_look);
 }
 
 pub fn tick(game: &mut Game<'_>) {
@@ -1066,26 +1068,18 @@ fn publish_tab(b: &mut Baritone, game: &mut Game<'_>) {
 
 /// Stop an initialized instance once after Baritone is disabled.
 pub fn stop_if_running(game: &mut Game<'_>) {
-    if INSTANCE.with_borrow(Option::is_some) {
-        stop(game);
-        INSTANCE.with_borrow_mut(|instance| *instance = None);
-    }
-}
-
-fn stop(game: &mut Game<'_>) {
-    look_post(game);
-    if !game.native_window() {
+    if BUSY.with(FlagCell::get) {
         return;
     }
-    with(game, |b, game| {
-        b.click_close(game);
-        if b.procs.any_active() || b.core.pathing_busy() {
-            b.force_cancel(game);
-        }
-        // The cached world goes to disk when the game stops.
-        let Baritone { core, .. } = b;
-        core.world_data.save(game, &core.settings);
-    });
+    let Some(mut b) = INSTANCE.with_borrow_mut(Option::take) else {
+        return;
+    };
+    super::baritone_input::back(game);
+    restore_look(&mut b, game);
+    b.click_close(game);
+    b.force_cancel(game);
+    let Core { world_data, settings, .. } = &mut b.core;
+    world_data.save(game, settings);
 }
 
 pub fn append_lines(game: &Game<'_>, gizmos: &mut horizon_client::gizmos::Gizmos) {
