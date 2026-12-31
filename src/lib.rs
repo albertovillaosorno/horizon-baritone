@@ -1,5 +1,5 @@
 // The test crate for the parts of Baritone that use no game types. In the game the same files are
-// modules of game.rs (see horizon-mixin.toml); here they are modules of one crate with the same
+// modules of game.rs (see horizon-mod.toml); here they are modules of one crate with the same
 // names, so `use super::baritone_goals::...` reads the same in both.
 #[path = "api/utils.rs"]
 pub mod baritone_utils;
