@@ -722,3 +722,28 @@ target = "horizon_client::game::native_hooks::base::Game::native_setting_changed
 kind = "HEAD"
 helper = "src/mixins/render_path_setting.rs"
 bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }, { name = "mod_id", ty = "&str", value = "mod_id" }, { name = "key", ty = "&str", value = "key" }]
+
+[[native.mixin]]
+id = "remote_player_look"
+target = "horizon_client::game::remote::Game::tick_local_player"
+kind = "HEAD"
+helper = "src/mixins/remote_player_look.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "remote_action_look_pre"
+target = "horizon_client::game::remote::Game::remote_handle_input"
+kind = "HEAD"
+helper = "src/mixins/remote_action_look_pre.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "remote_action_look_post"
+target = "horizon_client::game::remote::Game::remote_handle_input"
+kind = "AFTER_CALL"
+selector = "self.remote_handle_input_body"
+result = "()"
+ordinal = 0
+require = 1
+helper = "src/mixins/remote_action_look_post.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]

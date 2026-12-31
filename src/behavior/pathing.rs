@@ -221,7 +221,16 @@ impl Core {
         self.input.right_click_speed = self.settings.int("rightClickSpeed");
         self.input.block_break_speed = self.settings.int("blockBreakSpeed");
         self.input.path = PathState { has_path: self.pathing.has_path(), sprint: self.pathing.sprint_state(), allow_swimming: self.settings.flag("allowSwimming") };
+        use super::baritone_movement_state::Input as Key;
+        if self.input.is_input_forced_down(Key::ClickLeft) || self.input.is_input_forced_down(Key::ClickRight) {
+            // Horizon can use or break a block on the press itself, before the movement tick.
+            self.apply_look(game);
+        }
         self.input.apply(game);
+        if let Some(visible) = self.look.end_silent_interaction() {
+            game.yaw = visible.yaw;
+            game.pitch = visible.pitch;
+        }
         if self.settings.flag("chatDebug") { lines } else { Vec::new() }
     }
 }

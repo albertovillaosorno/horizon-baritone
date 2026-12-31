@@ -137,6 +137,15 @@ impl Core {
         self.refresh();
     }
 
+    pub fn apply_look(&mut self, game: &mut Game<'_>) {
+        let aim_settings = super::baritone_aim::AimSettings::of(&self.settings, f64::from(game.settings.sensitivity));
+        let current = super::baritone_rotation::Rotation::new(game.yaw, game.pitch);
+        if let Some(rotation) = self.look.pre(current, &self.aim, &aim_settings, &self.settings) {
+            game.yaw = rotation.yaw;
+            game.pitch = rotation.pitch.clamp(-90.0, 90.0);
+        }
+    }
+
     fn settings_file(game: &Game<'_>) -> std::path::PathBuf {
         game.native_data_dir(ID).join(SETTINGS_DEFAULT_NAME)
     }
@@ -931,13 +940,25 @@ pub fn look_pre(game: &mut Game<'_>) {
     if !game.native_window() {
         return;
     }
+    with(game, |b, game| b.core.apply_look(game));
+}
+
+pub fn look_before_remote_actions(game: &mut Game<'_>) {
+    use super::baritone_movement_state::Input as Key;
     with(game, |b, game| {
-        let Core { look, aim, settings, .. } = &mut b.core;
-        let aim_settings = super::baritone_aim::AimSettings::of(settings, f64::from(game.settings.sensitivity));
-        let current = super::baritone_rotation::Rotation::new(game.yaw, game.pitch);
-        if let Some(actual) = look.pre(current, aim, &aim_settings, settings) {
-            game.yaw = actual.yaw;
-            game.pitch = actual.pitch.clamp(-90.0, 90.0);
+        if b.core.input.is_input_forced_down(Key::ClickLeft)
+            || b.core.input.is_input_forced_down(Key::ClickRight)
+        {
+            b.core.apply_look(game);
+        }
+    });
+}
+
+pub fn look_after_remote_actions(game: &mut Game<'_>) {
+    with(game, |b, game| {
+        if let Some(view) = b.core.look.end_silent_interaction() {
+            game.yaw = view.yaw;
+            game.pitch = view.pitch;
         }
     });
 }
