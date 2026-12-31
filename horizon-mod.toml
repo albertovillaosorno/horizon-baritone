@@ -714,4 +714,4 @@ id = "unload"
 target = "horizon_client::game::remote_chunks::Game::client_chunk_unload"
 kind = "HEAD"
 helper = "src/mixins/unload.rs"
-bindings = [{ name = "game", ty = "&crate::game::Game<'_>", value = "&*self" }, { name = "x", ty = "i32", value = "x" }, { name = "z", ty = "i32", value = "z" }, { name = "level_stays", ty = "bool", value = "level_stays" }]
+bindings = [{ name = "game", ty = "&crate::game::Game<'_>", value = "&*self" }, { name = "x", ty = "i32", value = "x" }, { name = "z", ty = "i32", value = "z" }]

@@ -43,7 +43,7 @@ pub struct Core {
     /// What could not be read of the settings file, to say once there is a chat to say it in.
     setting_notes: Vec<String>,
     /// The chunks the server dropped that did not fit in the tick's packing time.
-    pub unloading: Vec<(i32, i32, std::sync::Arc<horizon_client::chunk::Chunk>)>,
+    pub unloading: Vec<super::baritone_unload::ChunkSnapshot>,
     /// `BaritoneToast`: the one toast, shown again with new text while it is up.
     toast: RefCell<Option<horizon_client::toasts::SystemToast>>,
     pub input: Input,
