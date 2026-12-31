@@ -158,7 +158,7 @@ impl Core {
                 values.insert(def.name, value);
             }
         }
-        Ok(Settings::load(|key| values.remove(key)))
+        Ok(Settings::load(|key| values.get(key).cloned()))
     }
 
     fn stored_settings(game: &Game<'_>) -> (Settings, Vec<String>) {
