@@ -131,8 +131,7 @@ struct BaritoneMod;
 #[mod_api::horizon_mod]
 impl Hooks for BaritoneMod {
     fn register(&self, registrar: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
-        // Register a settings page so Horizon exposes Config. The custom page
-        // renders and persists the full Baritone settings list.
+        // Expose Baritone's configuration page and its path renderer toggle.
         registrar
             .register_setting(mod_api::SettingSpec::toggle("render_path", "Draw the path", true))
             .expect("valid Baritone settings registration");

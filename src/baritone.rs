@@ -182,7 +182,9 @@ impl Core {
             Self::legacy_settings(game)?;
         }
         std::fs::create_dir_all(game.native_data_dir(ID))?;
-        std::fs::write(file, settings.to_file_text())
+        std::fs::write(file, settings.to_file_text())?;
+        game.set_setting(ID, "render_path", if settings.flag("renderPath") { "true" } else { "false" });
+        Ok(())
     }
 
     /// `SettingsUtil.save`.
@@ -1072,6 +1074,26 @@ pub fn stop_if_running(game: &mut Game<'_>) {
     b.force_cancel(game);
     let Core { world_data, settings, .. } = &mut b.core;
     world_data.save(game, settings);
+}
+
+/// Keep Horizon's native option and Baritone's settings screen on the same value.
+pub fn render_path_changed(game: &mut Game<'_>, mod_id: &str, key: &str) {
+    if mod_id != ID || key != "render_path" {
+        return;
+    }
+    let Some(value) = game.setting(ID, key) else { return };
+    if game.on(ID) {
+        with(game, |b, game| {
+            if b.core.settings.set("renderPath", &value).is_ok() {
+                b.core.save_settings(game);
+            }
+        });
+    } else {
+        let (mut settings, notes) = Core::stored_settings(game);
+        if notes.is_empty() && settings.set("renderPath", &value).is_ok() {
+            let _ = Core::write_settings(game, &settings);
+        }
+    }
 }
 
 pub fn append_lines(game: &Game<'_>, gizmos: &mut horizon_client::gizmos::Gizmos) {

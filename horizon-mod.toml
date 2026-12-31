@@ -715,3 +715,10 @@ target = "horizon_client::game::remote_chunks::Game::client_chunk_unload"
 kind = "HEAD"
 helper = "src/mixins/unload.rs"
 bindings = [{ name = "game", ty = "&crate::game::Game<'_>", value = "&*self" }, { name = "x", ty = "i32", value = "x" }, { name = "z", ty = "i32", value = "z" }]
+
+[[native.mixin]]
+id = "render_path_setting"
+target = "horizon_client::game::native_hooks::base::Game::native_setting_changed"
+kind = "HEAD"
+helper = "src/mixins/render_path_setting.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }, { name = "mod_id", ty = "&str", value = "mod_id" }, { name = "key", ty = "&str", value = "key" }]
